@@ -2,13 +2,14 @@ import { Menu, Tray, type NativeImage } from "electron";
 
 import type { WaConfig } from "../shared/config";
 import { createAppIcon } from "./icon";
+import { buildSpellCheckSubmenuItems } from "./menu";
 
 export interface TrayActions {
   getConfig: () => WaConfig;
+  updateConfig: (patch: Partial<WaConfig>) => void;
   toggleWindow: () => void;
   showWindow: () => void;
-  toggleBlur: () => void;
-  toggleAlwaysOnTop: () => void;
+  reload: () => void;
   quit: () => void;
 }
 
@@ -45,19 +46,40 @@ export class WaTray {
         label: "Show WA Fast",
         click: () => this.actions.showWindow(),
       },
+      { type: "separator" },
       {
-        label: "Privacy Blur (Ctrl+Shift+B)",
+        label: "Close to System Tray",
         type: "checkbox",
-        checked: cfg.privacyBlurManual,
-        click: () => this.actions.toggleBlur(),
+        checked: cfg.closeToTray,
+        click: (item) => this.actions.updateConfig({ closeToTray: item.checked }),
       },
       {
         label: "Always on Top",
         type: "checkbox",
         checked: cfg.alwaysOnTop,
-        click: () => this.actions.toggleAlwaysOnTop(),
+        click: (item) => this.actions.updateConfig({ alwaysOnTop: item.checked }),
+      },
+      {
+        label: "Start Minimized in Tray",
+        type: "checkbox",
+        checked: cfg.startMinimized,
+        click: (item) => this.actions.updateConfig({ startMinimized: item.checked }),
+      },
+      {
+        label: "Launch at Windows Login",
+        type: "checkbox",
+        checked: cfg.startAtLogin,
+        click: (item) => this.actions.updateConfig({ startAtLogin: item.checked }),
+      },
+      {
+        label: "Spell Checker",
+        submenu: buildSpellCheckSubmenuItems(cfg, this.actions.updateConfig),
       },
       { type: "separator" },
+      {
+        label: "Reload WhatsApp Web",
+        click: () => this.actions.reload(),
+      },
       {
         label: "Quit WA Fast",
         click: () => this.actions.quit(),

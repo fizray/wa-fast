@@ -1,3 +1,5 @@
+export type SpellCheckPreset = "id-en" | "id" | "en";
+
 export interface WindowBounds {
   x?: number;
   y?: number;
@@ -6,48 +8,64 @@ export interface WindowBounds {
   maximized: boolean;
 }
 
+export interface ThemeSurface {
+  backgroundColor: string;
+  isDark: boolean;
+}
+
+export interface NotificationPayload {
+  id: number;
+  title: string;
+  body: string;
+  silent: boolean;
+  tag?: string;
+  iconDataUrl?: string;
+}
+
 export interface WaConfig {
   windowBounds: WindowBounds;
   closeToTray: boolean;
   startMinimized: boolean;
   startAtLogin: boolean;
   alwaysOnTop: boolean;
-  privacyBlurOnUnfocus: boolean;
-  privacyBlurManual: boolean;
-  oledDarkTheme: boolean;
-  compactMode: boolean;
-  hideChannelsAndMetaAi: boolean;
-  smoothFastUi: boolean;
   spellCheck: boolean;
-  zoomFactor: number;
+  spellCheckPreset: SpellCheckPreset;
+}
+
+export const SPELLCHECK_PRESETS: Record<
+  SpellCheckPreset,
+  { label: string; languages: readonly string[] }
+> = {
+  "id-en": { label: "Indonesian + English", languages: ["id", "en-US"] },
+  id: { label: "Indonesian", languages: ["id"] },
+  en: { label: "English (US)", languages: ["en-US"] },
+};
+
+export const SPELLCHECK_PRESET_KEYS: readonly SpellCheckPreset[] = ["id-en", "id", "en"];
+
+export function isSpellCheckPreset(value: unknown): value is SpellCheckPreset {
+  return typeof value === "string" && Object.hasOwn(SPELLCHECK_PRESETS, value);
 }
 
 export const DEFAULT_CONFIG: WaConfig = {
   windowBounds: {
     width: 1280,
     height: 820,
-    maximized: false,
+    maximized: true,
   },
   closeToTray: true,
   startMinimized: false,
   startAtLogin: false,
   alwaysOnTop: false,
-  privacyBlurOnUnfocus: false,
-  privacyBlurManual: false,
-  oledDarkTheme: true,
-  compactMode: false,
-  hideChannelsAndMetaAi: true,
-  smoothFastUi: true,
   spellCheck: true,
-  zoomFactor: 1,
+  spellCheckPreset: "id-en",
 };
 
 export const IPC = {
-  GET_CONFIG: "wafast:get-config",
-  SET_CONFIG: "wafast:set-config",
-  CONFIG_CHANGED: "wafast:config-changed",
-  OPEN_MENU: "wafast:open-menu",
   REPORT_UNREAD: "wafast:report-unread",
-  FOCUS_CHANGED: "wafast:focus-changed",
-  TOGGLE_BLUR: "wafast:toggle-blur",
+  THEME_CHANGED: "wafast:theme-changed",
+  SHOW_NOTIFICATION: "wafast:show-notification",
+  CLOSE_NOTIFICATION: "wafast:close-notification",
+  NOTIFICATION_CLICKED: "wafast:notification-clicked",
+  NOTIFICATION_CLOSED: "wafast:notification-closed",
 } as const;

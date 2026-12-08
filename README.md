@@ -5,11 +5,10 @@ Windows-only, zero-bloat Electron wrapper for WhatsApp Web (`https://web.whatsap
 ## Features
 
 - Fast Windows startup with V8 bytecode caching, zero runtime npm dependencies, and a lightweight synchronous JSON config store.
-- Native dark `titleBarOverlay` with a draggable top bar, gear menu button (`Alt+M`), thin dark scrollbars, and single-instance lock.
-- Close-to-tray with live unread message count badge on both the Windows taskbar overlay icon and system tray.
-- Privacy blur mode (toggle with `Ctrl+Shift+B` or automatic blur when the window loses focus).
-- Optional UI tweaks using stable attributes (`data-testid`, `aria-label`, `#side`, `#main`): OLED dark palette, compact sidebar mode, and hiding Channels/Communities/Meta AI clutter.
-- Safe by design: never intercepts or caches WhatsApp Web's E2EE IndexedDB or WebSocket traffic, and uses a clean Windows Chrome User-Agent.
+- Transparent native Windows caption overlay (`titleBarOverlay`) integrated directly over WhatsApp Web with zero extra titlebar strip, dynamically adapting icon contrast to light or dark themes, plus single-instance lock and persisted window bounds.
+- Close-to-tray with a live unread message count badge on both the Windows taskbar overlay icon and system tray, plus tray settings for always-on-top, start minimized, and launch at Windows login.
+- Built-in Indonesian + English (`id`, `en-US`) spell checker with up to 8 right-click suggestions, custom dictionary additions, and language presets (`Indonesian + English`, `Indonesian`, `English (US)`) in both the editor context menu and tray menu.
+- Safe by design: leaves WhatsApp Web's interface unmodified, never intercepts or caches E2EE IndexedDB or WebSocket traffic, and uses a clean Windows Chrome User-Agent.
 
 ## Commands
 
@@ -17,6 +16,7 @@ Windows-only, zero-bloat Electron wrapper for WhatsApp Web (`https://web.whatsap
 bun install
 bun run build
 bun run start
-bun run dist:win   # Unpacked Windows x64 build in pack/win-unpacked/
+bun run dist:win   # Windows x64 NSIS installer in pack/
+bun run dist:dir   # Unpacked Windows x64 build in pack/win-unpacked/
 bun run check      # oxlint + oxfmt + tsc
 ```

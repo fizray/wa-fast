@@ -1,31 +1,276 @@
-import { ipcRenderer } from "electron";
+import { randomUUID } from "node:crypto";
 
-import { DEFAULT_CONFIG, IPC, type WaConfig } from "../shared/config";
+import { ipcRenderer, webFrame } from "electron";
 
-let currentConfig: WaConfig = { ...DEFAULT_CONFIG };
-let windowFocused = true;
-let blurBtnEl: HTMLButtonElement | null = null;
+import { IPC, type NotificationPayload, type ThemeSurface } from "../shared/config";
+
+const DARK_FALLBACK_SURFACE = "#161717";
+const LIGHT_FALLBACK_SURFACE = "#f7f5f3";
+const RGB_RE =
+  /^rgba?\(\s*(\d+(?:\.\d+)?)\s*[,\s]\s*(\d+(?:\.\d+)?)\s*[,\s]\s*(\d+(?:\.\d+)?)(?:\s*[,/]\s*(\d*(?:\.\d+)?)(%?))?\s*\)$/i;
+const MAX_NOTIFICATION_ICON_DATA_URL_LEN = 262_144;
+const ICON_RESOLVE_TIMEOUT_MS = 120;
+
 let lastReportedUnread = -1;
+let lastThemeSurface: ThemeSurface | null = null;
+let themeSyncTimer: ReturnType<typeof setTimeout> | null = null;
+let hydrationObserver: MutationObserver | null = null;
 
-function applyDatasetFlags(): void {
-  const root = document.documentElement;
-  if (!root) return;
+function parseBridgeNotificationPayload(data: object): NotificationPayload | null {
+  if (!("id" in data) || !("title" in data)) return null;
+  const { id, title } = data;
+  if (typeof id !== "number" || !Number.isInteger(id) || id <= 0) return null;
+  if (typeof title !== "string" || title.trim().length === 0) return null;
 
-  const shouldBlur =
-    currentConfig.privacyBlurManual || (currentConfig.privacyBlurOnUnfocus && !windowFocused);
+  const rawBody = "body" in data ? data.body : undefined;
+  const body = typeof rawBody === "string" ? rawBody : "";
 
-  root.dataset.wafastOled = currentConfig.oledDarkTheme ? "1" : "0";
-  root.dataset.wafastCompact = currentConfig.compactMode ? "1" : "0";
-  root.dataset.wafastHideClutter = currentConfig.hideChannelsAndMetaAi ? "1" : "0";
-  root.dataset.wafastFast = currentConfig.smoothFastUi ? "1" : "0";
-  root.dataset.wafastBlur = shouldBlur ? "1" : "0";
-  root.dataset.wafastFocused = windowFocused ? "1" : "0";
+  const rawSilent = "silent" in data ? data.silent : undefined;
+  const silent = typeof rawSilent === "boolean" ? rawSilent : false;
 
-  if (blurBtnEl) {
-    blurBtnEl.classList.toggle("is-active", currentConfig.privacyBlurManual);
-    blurBtnEl.textContent = currentConfig.privacyBlurManual ? "Blur: On" : "Blur";
-  }
+  const rawTag = "tag" in data ? data.tag : undefined;
+  const tag = typeof rawTag === "string" && rawTag.length > 0 ? rawTag : undefined;
+
+  const rawIconDataUrl = "iconDataUrl" in data ? data.iconDataUrl : undefined;
+  const iconDataUrl =
+    typeof rawIconDataUrl === "string" &&
+    rawIconDataUrl.startsWith("data:image/") &&
+    rawIconDataUrl.length <= MAX_NOTIFICATION_ICON_DATA_URL_LEN
+      ? rawIconDataUrl
+      : undefined;
+
+  return {
+    id,
+    title,
+    body,
+    silent,
+    ...(tag !== undefined ? { tag } : {}),
+    ...(iconDataUrl !== undefined ? { iconDataUrl } : {}),
+  };
 }
+
+function buildNotificationShimScript(bridgeToken: string): string {
+  return `((token) => {
+  if (window.__wafastNotifInstalled) return;
+  Object.defineProperty(window, "__wafastNotifInstalled", {
+    value: true,
+    configurable: false,
+    enumerable: false,
+    writable: false,
+  });
+
+  const MAX_ICON_DATA_URL_LEN = ${MAX_NOTIFICATION_ICON_DATA_URL_LEN};
+  const ICON_TIMEOUT_MS = ${ICON_RESOLVE_TIMEOUT_MS};
+  let nextId = 1;
+  const instances = new Map();
+
+  function resolveIconDataUrl(iconUrl) {
+    if (typeof iconUrl !== "string" || iconUrl.length === 0) {
+      return Promise.resolve(undefined);
+    }
+    if (iconUrl.startsWith("data:image/")) {
+      return Promise.resolve(iconUrl.length <= MAX_ICON_DATA_URL_LEN ? iconUrl : undefined);
+    }
+    if (!iconUrl.startsWith("blob:") && !iconUrl.startsWith("https:")) {
+      return Promise.resolve(undefined);
+    }
+    return new Promise((resolve) => {
+      let settled = false;
+      const img = new Image();
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        img.onload = null;
+        img.onerror = null;
+        resolve(value);
+      };
+      const timer = setTimeout(() => finish(undefined), ICON_TIMEOUT_MS);
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = 64;
+          canvas.height = 64;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            finish(undefined);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, 64, 64);
+          const dataUrl = canvas.toDataURL("image/png");
+          finish(dataUrl.length <= MAX_ICON_DATA_URL_LEN ? dataUrl : undefined);
+        } catch {
+          finish(undefined);
+        }
+      };
+      img.onerror = () => finish(undefined);
+      img.src = iconUrl;
+    });
+  }
+
+  class WaFastNotification extends EventTarget {
+    static get permission() {
+      return "granted";
+    }
+
+    static get maxActions() {
+      return 0;
+    }
+
+    static requestPermission(cb) {
+      if (typeof cb === "function") {
+        try {
+          cb("granted");
+        } catch {
+          // Ignore callback errors from page code.
+        }
+      }
+      return Promise.resolve("granted");
+    }
+
+    constructor(title, options) {
+      super();
+      const opts = options && typeof options === "object" ? options : {};
+      this.title = String(title ?? "");
+      this.body = opts.body != null ? String(opts.body) : "";
+      this.tag = opts.tag != null ? String(opts.tag) : "";
+      this.icon = opts.icon != null ? String(opts.icon) : "";
+      this.silent = Boolean(opts.silent);
+      this.data = opts.data ?? null;
+      this.dir = typeof opts.dir === "string" ? opts.dir : "auto";
+      this.lang = typeof opts.lang === "string" ? opts.lang : "";
+      this.onclick = null;
+      this.onshow = null;
+      this.onclose = null;
+      this.onerror = null;
+
+      const id = nextId++;
+      this._id = id;
+      this._closed = false;
+      instances.set(id, this);
+
+      resolveIconDataUrl(this.icon).then((iconDataUrl) => {
+        if (this._closed) return;
+        window.postMessage(
+          {
+            token,
+            from: "main",
+            kind: "show",
+            id,
+            title: this.title,
+            body: this.body,
+            silent: this.silent,
+            tag: this.tag || undefined,
+            iconDataUrl,
+          },
+          "*",
+        );
+        const showEvent = new Event("show");
+        this.dispatchEvent(showEvent);
+        if (typeof this.onshow === "function") {
+          this.onshow(showEvent);
+        }
+      });
+    }
+
+    close() {
+      if (this._closed) return;
+      this._closed = true;
+      instances.delete(this._id);
+      window.postMessage(
+        {
+          token,
+          from: "main",
+          kind: "close",
+          id: this._id,
+        },
+        "*",
+      );
+    }
+  }
+
+  Object.defineProperty(window, "Notification", {
+    value: WaFastNotification,
+    configurable: true,
+    writable: true,
+  });
+
+  if (typeof ServiceWorkerRegistration !== "undefined" && ServiceWorkerRegistration.prototype) {
+    ServiceWorkerRegistration.prototype.showNotification = function showNotification(
+      title,
+      options,
+    ) {
+      new WaFastNotification(title, options);
+      return Promise.resolve();
+    };
+  }
+
+  window.addEventListener("message", (ev) => {
+    if (ev.source !== window) return;
+    const data = ev.data;
+    if (!data || typeof data !== "object") return;
+    if (data.token !== token || data.from !== "preload") return;
+
+    const instance = instances.get(data.id);
+    if (!instance) return;
+
+    if (data.kind === "click") {
+      const event = new Event("click");
+      instance.dispatchEvent(event);
+      if (typeof instance.onclick === "function") {
+        instance.onclick(event);
+      }
+    } else if (data.kind === "close") {
+      instance._closed = true;
+      instances.delete(data.id);
+      const event = new Event("close");
+      instance.dispatchEvent(event);
+      if (typeof instance.onclose === "function") {
+        instance.onclose(event);
+      }
+    }
+  });
+})(${JSON.stringify(bridgeToken)});`;
+}
+
+function installNotificationBridge(): void {
+  const bridgeToken = randomUUID();
+
+  window.addEventListener("message", (ev: MessageEvent<unknown>) => {
+    if (ev.source !== window) return;
+    const data = ev.data;
+    if (typeof data !== "object" || data === null) return;
+    if (!("token" in data) || !("from" in data) || !("kind" in data)) return;
+    if (data.token !== bridgeToken || data.from !== "main") return;
+
+    if (data.kind === "show") {
+      const payload = parseBridgeNotificationPayload(data);
+      if (payload) {
+        ipcRenderer.send(IPC.SHOW_NOTIFICATION, payload);
+      }
+    } else if (data.kind === "close") {
+      const id = "id" in data ? data.id : undefined;
+      if (typeof id === "number" && Number.isInteger(id) && id > 0) {
+        ipcRenderer.send(IPC.CLOSE_NOTIFICATION, id);
+      }
+    }
+  });
+
+  ipcRenderer.on(IPC.NOTIFICATION_CLICKED, (_event, id: unknown) => {
+    if (typeof id !== "number" || !Number.isInteger(id) || id <= 0) return;
+    window.postMessage({ token: bridgeToken, from: "preload", kind: "click", id }, "*");
+  });
+
+  ipcRenderer.on(IPC.NOTIFICATION_CLOSED, (_event, id: unknown) => {
+    if (typeof id !== "number" || !Number.isInteger(id) || id <= 0) return;
+    window.postMessage({ token: bridgeToken, from: "preload", kind: "close", id }, "*");
+  });
+
+  void webFrame.executeJavaScript(buildNotificationShimScript(bridgeToken)).catch(() => {});
+}
+
+installNotificationBridge();
 
 function parseUnreadFromTitle(title: string): number {
   const match = /^\((\d+)\)/.exec(title.trim());
@@ -41,58 +286,85 @@ function reportUnreadCount(): void {
   ipcRenderer.send(IPC.REPORT_UNREAD, count);
 }
 
-function mountTitlebar(): void {
-  if (!document.body || document.getElementById("wafast-titlebar")) return;
+function parseOpaqueRgbColor(cssColor: string): { r: number; g: number; b: number } | null {
+  const match = RGB_RE.exec(cssColor.trim());
+  if (!match) return null;
 
-  const bar = document.createElement("div");
-  bar.id = "wafast-titlebar";
+  if (match[4] !== undefined) {
+    const rawAlpha = Number.parseFloat(match[4]);
+    const alpha = match[5] === "%" ? rawAlpha / 100 : rawAlpha;
+    if (!Number.isFinite(alpha) || alpha < 0.95) return null;
+  }
 
-  const brand = document.createElement("div");
-  brand.id = "wafast-brand";
+  const r = Math.min(255, Math.max(0, Math.round(Number.parseFloat(match[1]))));
+  const g = Math.min(255, Math.max(0, Math.round(Number.parseFloat(match[2]))));
+  const b = Math.min(255, Math.max(0, Math.round(Number.parseFloat(match[3]))));
+  if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return null;
 
-  const dot = document.createElement("span");
-  dot.id = "wafast-brand-dot";
+  return { r, g, b };
+}
 
-  const label = document.createElement("span");
-  label.textContent = "WA Fast";
+function toHexByte(value: number): string {
+  return value.toString(16).padStart(2, "0");
+}
 
-  brand.appendChild(dot);
-  brand.appendChild(label);
+function detectThemeSurface(): ThemeSurface {
+  const candidates: (Element | null)[] = [
+    document.querySelector("#main header"),
+    document.querySelector("#main"),
+    document.querySelector("#side"),
+    document.body,
+  ];
 
-  const actions = document.createElement("div");
-  actions.id = "wafast-bar-actions";
+  for (const el of candidates) {
+    if (!el) continue;
+    const rgb = parseOpaqueRgbColor(getComputedStyle(el).backgroundColor);
+    if (!rgb) continue;
 
-  const blurBtn = document.createElement("button");
-  blurBtn.type = "button";
-  blurBtn.className = "wafast-bar-btn";
-  blurBtn.title = "Toggle Privacy Blur (Ctrl+Shift+B)";
-  blurBtn.textContent = currentConfig.privacyBlurManual ? "Blur: On" : "Blur";
-  blurBtn.addEventListener("click", () => {
-    ipcRenderer.send(IPC.TOGGLE_BLUR);
-  });
-  blurBtnEl = blurBtn;
+    const backgroundColor = `#${toHexByte(rgb.r)}${toHexByte(rgb.g)}${toHexByte(rgb.b)}`;
+    const isDark = 0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b < 140;
+    return { backgroundColor, isDark };
+  }
 
-  const menuBtn = document.createElement("button");
-  menuBtn.id = "wafast-menu-btn";
-  menuBtn.type = "button";
-  menuBtn.className = "wafast-bar-btn";
-  menuBtn.title = "WA Fast Tweaks (Alt+M)";
-  menuBtn.textContent = "Tweaks ▾";
-  menuBtn.addEventListener("click", () => {
-    const rect = menuBtn.getBoundingClientRect();
-    ipcRenderer.send(IPC.OPEN_MENU, {
-      x: Math.round(rect.left),
-      y: Math.round(rect.bottom + 4),
-    });
-  });
+  const isDark =
+    document.body?.classList.contains("dark") ||
+    window.matchMedia("(prefers-color-scheme: dark)").matches;
 
-  actions.appendChild(blurBtn);
-  actions.appendChild(menuBtn);
+  return {
+    backgroundColor: isDark ? DARK_FALLBACK_SURFACE : LIGHT_FALLBACK_SURFACE,
+    isDark,
+  };
+}
 
-  bar.appendChild(brand);
-  bar.appendChild(actions);
-  document.body.prepend(bar);
-  applyDatasetFlags();
+function syncThemeSurface(): void {
+  const surface = detectThemeSurface();
+
+  if (
+    lastThemeSurface &&
+    lastThemeSurface.backgroundColor === surface.backgroundColor &&
+    lastThemeSurface.isDark === surface.isDark
+  ) {
+    return;
+  }
+
+  lastThemeSurface = surface;
+  ipcRenderer.send(IPC.THEME_CHANGED, surface);
+}
+
+function scheduleThemeSync(delayMs = 150): void {
+  if (themeSyncTimer !== null) return;
+  themeSyncTimer = setTimeout(() => {
+    themeSyncTimer = null;
+    syncThemeSurface();
+  }, delayMs);
+}
+
+function mountDragStrip(): void {
+  if (!document.body || document.getElementById("wafast-drag-strip")) return;
+
+  const strip = document.createElement("div");
+  strip.id = "wafast-drag-strip";
+  document.body.prepend(strip);
 }
 
 function observeTitle(): void {
@@ -105,69 +377,53 @@ function observeTitle(): void {
   setInterval(reportUnreadCount, 1500);
 }
 
-function bindShortcuts(): void {
-  window.addEventListener(
-    "keydown",
-    (ev) => {
-      if ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && ev.code === "KeyB") {
-        ev.preventDefault();
-        ipcRenderer.send(IPC.TOGGLE_BLUR);
-        return;
-      }
+function observeInitialHydration(): void {
+  if (hydrationObserver || document.querySelector("#side")) return;
+  const appRoot = document.getElementById("app");
+  if (!appRoot) return;
 
-      if (ev.altKey && !ev.ctrlKey && !ev.shiftKey && ev.code === "KeyM") {
-        ev.preventDefault();
-        ipcRenderer.send(IPC.OPEN_MENU);
-        return;
-      }
-
-      if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey) {
-        if (ev.key === "=" || ev.key === "+") {
-          ev.preventDefault();
-          const next = Math.min(1.5, Number((currentConfig.zoomFactor + 0.1).toFixed(2)));
-          ipcRenderer.invoke(IPC.SET_CONFIG, { zoomFactor: next }).catch(() => {});
-        } else if (ev.key === "-") {
-          ev.preventDefault();
-          const next = Math.max(0.7, Number((currentConfig.zoomFactor - 0.1).toFixed(2)));
-          ipcRenderer.invoke(IPC.SET_CONFIG, { zoomFactor: next }).catch(() => {});
-        } else if (ev.key === "0") {
-          ev.preventDefault();
-          ipcRenderer.invoke(IPC.SET_CONFIG, { zoomFactor: 1 }).catch(() => {});
-        }
-      }
-    },
-    true,
-  );
-}
-
-ipcRenderer.on(IPC.CONFIG_CHANGED, (_event, next: WaConfig) => {
-  currentConfig = next;
-  applyDatasetFlags();
-});
-
-ipcRenderer.on(IPC.FOCUS_CHANGED, (_event, focused: boolean) => {
-  windowFocused = focused;
-  applyDatasetFlags();
-});
-
-window.addEventListener("DOMContentLoaded", () => {
-  mountTitlebar();
-  observeTitle();
-  bindShortcuts();
-
-  ipcRenderer
-    .invoke(IPC.GET_CONFIG)
-    .then((cfg: WaConfig) => {
-      currentConfig = cfg;
-      applyDatasetFlags();
-    })
-    .catch(() => {});
-
-  // Keep titlebar attached if WhatsApp Web replaces body children during hydration
-  const bodyGuard = new MutationObserver(() => {
-    if (!document.getElementById("wafast-titlebar")) {
-      mountTitlebar();
+  hydrationObserver = new MutationObserver(() => {
+    scheduleThemeSync(150);
+    if (document.querySelector("#side")) {
+      hydrationObserver?.disconnect();
+      hydrationObserver = null;
     }
   });
-  bodyGuard.observe(document.body, { childList: true });
+  hydrationObserver.observe(appRoot, { childList: true, subtree: true });
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  mountDragStrip();
+  observeTitle();
+  syncThemeSurface();
+  observeInitialHydration();
+
+  if (document.documentElement) {
+    const rootObserver = new MutationObserver(() => {
+      scheduleThemeSync(100);
+    });
+    rootObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class", "style", "data-theme"],
+    });
+  }
+
+  if (document.body) {
+    const bodyGuard = new MutationObserver(() => {
+      if (!document.getElementById("wafast-drag-strip")) {
+        mountDragStrip();
+      }
+      observeInitialHydration();
+      scheduleThemeSync(100);
+    });
+    bodyGuard.observe(document.body, {
+      childList: true,
+      attributes: true,
+      attributeFilter: ["class", "style"],
+    });
+  }
+
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+    syncThemeSurface();
+  });
 });

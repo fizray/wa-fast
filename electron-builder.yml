@@ -3,14 +3,30 @@ productName: WA Fast
 asar: true
 directories:
   output: pack
+  buildResources: build
 files:
   - dist/**/*
   - package.json
   - '!**/*.map'
 win:
+  icon: build/icon.ico
   target:
-    - target: dir
+    - target: nsis
       arch:
         - x64
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: WA Fast
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  installerHeaderIcon: build/icon.ico
+  uninstallDisplayName: WA Fast
+  deleteAppDataOnUninstall: false
+  runAfterFinish: true
 electronLanguages:
   - en-US
+  - id

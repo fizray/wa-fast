@@ -2,6 +2,10 @@ import { deflateSync } from "node:zlib";
 
 import { nativeImage, type NativeImage } from "electron";
 
+import appIcon64Url from "./assets/icon-64.png?inline";
+import trayIconUnreadUrl from "./assets/icon-tray-unread.png?inline";
+import trayIconUrl from "./assets/icon-tray.png?inline";
+
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
   for (let i = 0; i < 256; i++) {
@@ -80,61 +84,12 @@ function blendPixel(
   rgba[idx + 3] = Math.round(outA * 255);
 }
 
-/** Generates a crisp WhatsApp-green rounded app/tray icon with optional unread red dot. */
+/** Returns the bundled crisp WhatsApp-style app or tray icon. */
 export function createAppIcon(size = 32, hasUnread = false): NativeImage {
-  const rgba = new Uint8Array(size * size * 4);
-  const cx = (size - 1) / 2;
-  const cy = (size - 1) / 2;
-  const radius = size * 0.44;
-  const innerRing = size * 0.31;
-  const ringThickness = Math.max(1.6, size * 0.075);
-
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const dx = x - cx;
-      const dy = y - cy;
-      const dist = Math.hypot(dx, dy);
-
-      // Green speech bubble circle
-      const outerCoverage = Math.min(1, Math.max(0, radius + 0.6 - dist));
-      if (outerCoverage > 0) {
-        blendPixel(rgba, size, x, y, 37, 211, 102, outerCoverage);
-      }
-
-      // Speech bubble tail (bottom-left)
-      const tailX = cx - radius * 0.68;
-      const tailY = cy + radius * 0.72;
-      const tailDist = Math.hypot(x - tailX, y - tailY);
-      if (tailDist < size * 0.16 && x < cx && y > cy) {
-        blendPixel(rgba, size, x, y, 37, 211, 102, 1);
-      }
-
-      // Clean white inner glyph ring
-      const ringDiff = Math.abs(dist - innerRing);
-      const ringAlpha = Math.min(1, Math.max(0, ringThickness * 0.5 + 0.6 - ringDiff));
-      if (ringAlpha > 0) {
-        blendPixel(rgba, size, x, y, 255, 255, 255, ringAlpha);
-      }
-    }
-  }
-
-  // Unread red badge dot in top-right corner
   if (hasUnread) {
-    const bx = size * 0.76;
-    const by = size * 0.24;
-    const br = size * 0.22;
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        const d = Math.hypot(x - bx, y - by);
-        const border = Math.min(1, Math.max(0, br + 1.5 - d));
-        if (border > 0) blendPixel(rgba, size, x, y, 11, 20, 26, border);
-        const fill = Math.min(1, Math.max(0, br - d));
-        if (fill > 0) blendPixel(rgba, size, x, y, 239, 68, 68, fill);
-      }
-    }
+    return nativeImage.createFromDataURL(trayIconUnreadUrl);
   }
-
-  return nativeImage.createFromBuffer(encodeRgbaPng(size, size, rgba));
+  return nativeImage.createFromDataURL(size >= 64 ? appIcon64Url : trayIconUrl);
 }
 
 // 3x5 tiny pixel bitmap digits for 16x16 Windows taskbar overlay badge

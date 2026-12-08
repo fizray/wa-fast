@@ -7,185 +7,44 @@ import {
   type MenuItemConstructorOptions,
 } from "electron";
 
-import type { WaConfig } from "../shared/config";
+import { SPELLCHECK_PRESETS, SPELLCHECK_PRESET_KEYS, type WaConfig } from "../shared/config";
 
-export interface MenuActions {
+export interface ContextMenuOptions {
   getConfig: () => WaConfig;
   updateConfig: (patch: Partial<WaConfig>) => void;
-  reload: () => void;
-  openDevTools: () => void;
-  quit: () => void;
 }
 
-export function buildTweaksMenu(actions: MenuActions): Menu {
-  const cfg = actions.getConfig();
-
-  const template: MenuItemConstructorOptions[] = [
+export function buildSpellCheckSubmenuItems(
+  cfg: WaConfig,
+  updateConfig: (patch: Partial<WaConfig>) => void,
+): MenuItemConstructorOptions[] {
+  return [
     {
-      label: "Appearance & UI Tweaks",
-      submenu: [
-        {
-          label: "OLED Pure Dark Theme",
-          type: "checkbox",
-          checked: cfg.oledDarkTheme,
-          click(item) {
-            actions.updateConfig({ oledDarkTheme: item.checked });
-          },
-        },
-        {
-          label: "Compact Sidebar Mode",
-          type: "checkbox",
-          checked: cfg.compactMode,
-          click(item) {
-            actions.updateConfig({ compactMode: item.checked });
-          },
-        },
-        {
-          label: "Hide Channels, Communities & Meta AI",
-          type: "checkbox",
-          checked: cfg.hideChannelsAndMetaAi,
-          click(item) {
-            actions.updateConfig({ hideChannelsAndMetaAi: item.checked });
-          },
-        },
-        {
-          label: "Fast UI Responsiveness",
-          type: "checkbox",
-          checked: cfg.smoothFastUi,
-          click(item) {
-            actions.updateConfig({ smoothFastUi: item.checked });
-          },
-        },
-      ],
-    },
-    {
-      label: "Privacy",
-      submenu: [
-        {
-          label: "Privacy Blur Mode",
-          accelerator: "CmdOrCtrl+Shift+B",
-          type: "checkbox",
-          checked: cfg.privacyBlurManual,
-          click(item) {
-            actions.updateConfig({ privacyBlurManual: item.checked });
-          },
-        },
-        {
-          label: "Auto-blur when Window Loses Focus",
-          type: "checkbox",
-          checked: cfg.privacyBlurOnUnfocus,
-          click(item) {
-            actions.updateConfig({ privacyBlurOnUnfocus: item.checked });
-          },
-        },
-      ],
-    },
-    {
-      label: "Window & Windows Integration",
-      submenu: [
-        {
-          label: "Close to System Tray",
-          type: "checkbox",
-          checked: cfg.closeToTray,
-          click(item) {
-            actions.updateConfig({ closeToTray: item.checked });
-          },
-        },
-        {
-          label: "Always on Top",
-          type: "checkbox",
-          checked: cfg.alwaysOnTop,
-          click(item) {
-            actions.updateConfig({ alwaysOnTop: item.checked });
-          },
-        },
-        {
-          label: "Start Minimized in Tray",
-          type: "checkbox",
-          checked: cfg.startMinimized,
-          click(item) {
-            actions.updateConfig({ startMinimized: item.checked });
-          },
-        },
-        {
-          label: "Launch at Windows Login",
-          type: "checkbox",
-          checked: cfg.startAtLogin,
-          click(item) {
-            actions.updateConfig({ startAtLogin: item.checked });
-          },
-        },
-        {
-          label: "Spell Checker",
-          type: "checkbox",
-          checked: cfg.spellCheck,
-          click(item) {
-            actions.updateConfig({ spellCheck: item.checked });
-          },
-        },
-      ],
-    },
-    { type: "separator" },
-    {
-      label: "Zoom",
-      submenu: [
-        {
-          label: "Zoom In (Ctrl+=)",
-          click() {
-            actions.updateConfig({
-              zoomFactor: Math.min(1.5, Number((cfg.zoomFactor + 0.1).toFixed(2))),
-            });
-          },
-        },
-        {
-          label: "Zoom Out (Ctrl+-)",
-          click() {
-            actions.updateConfig({
-              zoomFactor: Math.max(0.7, Number((cfg.zoomFactor - 0.1).toFixed(2))),
-            });
-          },
-        },
-        {
-          label: "Reset Zoom (Ctrl+0)",
-          click() {
-            actions.updateConfig({ zoomFactor: 1 });
-          },
-        },
-      ],
-    },
-    {
-      label: "Reload WhatsApp Web",
-      accelerator: "CmdOrCtrl+R",
-      click() {
-        actions.reload();
-      },
-    },
-    {
-      label: "Toggle DevTools",
-      accelerator: "F12",
-      click() {
-        actions.openDevTools();
+      label: "Enable Spell Checker",
+      type: "checkbox",
+      checked: cfg.spellCheck,
+      click(item) {
+        updateConfig({ spellCheck: item.checked });
       },
     },
     { type: "separator" },
-    {
-      label: "Quit WA Fast",
-      accelerator: "CmdOrCtrl+Q",
+    ...SPELLCHECK_PRESET_KEYS.map((preset): MenuItemConstructorOptions => ({
+      label: SPELLCHECK_PRESETS[preset].label,
+      type: "radio",
+      checked: cfg.spellCheckPreset === preset,
       click() {
-        actions.quit();
+        updateConfig({ spellCheckPreset: preset });
       },
-    },
+    })),
   ];
-
-  return Menu.buildFromTemplate(template);
 }
 
-export function attachContextMenu(win: BrowserWindow): void {
+export function attachContextMenu(win: BrowserWindow, options: ContextMenuOptions): void {
   win.webContents.on("context-menu", (_event, params: ContextMenuParams) => {
     const items: MenuItemConstructorOptions[] = [];
 
-    if (params.misspelledWord && params.dictionarySuggestions.length > 0) {
-      for (const suggestion of params.dictionarySuggestions.slice(0, 5)) {
+    if (params.misspelledWord) {
+      for (const suggestion of params.dictionarySuggestions.slice(0, 8)) {
         items.push({
           label: suggestion,
           click() {
@@ -193,10 +52,19 @@ export function attachContextMenu(win: BrowserWindow): void {
           },
         });
       }
-      items.push({ type: "separator" });
+      items.push(
+        {
+          label: `Add "${params.misspelledWord}" to Dictionary`,
+          click() {
+            win.webContents.session.addWordToSpellCheckerDictionary(params.misspelledWord);
+          },
+        },
+        { type: "separator" },
+      );
     }
 
     if (params.isEditable) {
+      const cfg = options.getConfig();
       items.push(
         { role: "undo" },
         { role: "redo" },
@@ -205,6 +73,11 @@ export function attachContextMenu(win: BrowserWindow): void {
         { role: "copy" },
         { role: "paste" },
         { role: "selectAll" },
+        { type: "separator" },
+        {
+          label: "Spell Check",
+          submenu: buildSpellCheckSubmenuItems(cfg, options.updateConfig),
+        },
       );
     } else if (params.selectionText.trim()) {
       items.push({ role: "copy" });
