@@ -1,0 +1,57 @@
+name: Release Windows Installer
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-windows-installer:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Lint, format, and typecheck
+        run: bun run check
+
+      - name: Build Windows x64 NSIS installer
+        run: bun run dist:win
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wa-fast-win-x64-installer
+          path: |
+            pack/WA Fast Setup *.exe
+            pack/WA Fast Setup *.exe.blockmap
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $files = Get-ChildItem -Path "pack" -Include "WA Fast Setup *.exe", "WA Fast Setup *.exe.blockmap" -Recurse | Select-Object -ExpandProperty FullName
+          if (-not $files) {
+            throw "No installer artifacts found in pack/"
+          }
+          gh release create $tag $files --title "WA Fast $tag" --generate-notes
