@@ -470,12 +470,19 @@ foreach ($p in $all) {
   if (-not $byParent.ContainsKey($ppidInt)) { $byParent[$ppidInt] = [System.Collections.ArrayList]::new() }
   [void]$byParent[$ppidInt].Add($pidInt)
 }
+$rootProc = $byId[$root]
+$rootCreated = if ($rootProc) { $rootProc.CreationDate } else { $null }
+$rootName = if ($rootProc) { $rootProc.Name } else { $null }
 $seen = @{}
 $queue = [System.Collections.Queue]::new()
 $queue.Enqueue($root)
 while ($queue.Count -gt 0) {
   $id = [int]$queue.Dequeue()
   if ($seen.ContainsKey($id)) { continue }
+  $cur = $byId[$id]
+  if (-not $cur) { continue }
+  if ($id -ne $root -and $rootName -and $cur.Name -ne $rootName) { continue }
+  if ($id -ne $root -and $rootCreated -and $cur.CreationDate -lt $rootCreated) { continue }
   $seen[$id] = $true
   if ($byParent.ContainsKey($id)) {
     foreach ($c in $byParent[$id]) { $queue.Enqueue($c) }
