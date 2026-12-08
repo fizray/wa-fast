@@ -50,6 +50,7 @@ const MAX_NOTIFICATION_ICON_DATA_URL_LEN = 262_144;
 const TRAY_TRIM_DEBOUNCE_MS = 2000;
 
 app.disableHardwareAcceleration();
+app.commandLine.appendSwitch("in-process-gpu");
 app.commandLine.appendSwitch("v8-cache-options", "code");
 app.commandLine.appendSwitch(
   "js-flags",
