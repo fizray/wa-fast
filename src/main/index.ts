@@ -33,6 +33,10 @@ import { WaTray } from "./tray";
 const APP_USER_MODEL_ID = app.isPackaged ? "com.local.wa-fast" : "com.local.wa-fast.dev";
 const APP_DISPLAY_NAME = app.isPackaged ? "WA Fast" : "WA Fast (Dev)";
 const WHATSAPP_URL = "https://web.whatsapp.com/";
+const START_URL =
+  !app.isPackaged && process.env.WA_FAST_BENCH_URL?.startsWith("http://127.0.0.1:")
+    ? process.env.WA_FAST_BENCH_URL
+    : WHATSAPP_URL;
 const CHROME_VER = process.versions.chrome || "134.0.0.0";
 const WINDOWS_CHROME_UA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_VER} Safari/537.36`;
 const TITLEBAR_HEIGHT = 40;
@@ -454,7 +458,7 @@ function createMainWindow(): BrowserWindow {
       updateConfig(patch);
     },
   });
-  win.loadURL(WHATSAPP_URL, { userAgent: WINDOWS_CHROME_UA }).catch(() => {});
+  win.loadURL(START_URL, { userAgent: WINDOWS_CHROME_UA }).catch(() => {});
   return win;
 }
 
