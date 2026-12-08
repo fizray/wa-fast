@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import { ipcRenderer, webFrame } from "electron";
 
 import { IPC, type NotificationPayload, type ThemeSurface } from "../shared/config";
@@ -235,7 +233,7 @@ function buildNotificationShimScript(bridgeToken: string): string {
 }
 
 function installNotificationBridge(): void {
-  const bridgeToken = randomUUID();
+  const bridgeToken = globalThis.crypto.randomUUID();
 
   window.addEventListener("message", (ev: MessageEvent<unknown>) => {
     if (ev.source !== window) return;
