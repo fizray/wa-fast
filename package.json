@@ -1,7 +1,7 @@
 {
   "name": "wa-fast",
   "productName": "WA Fast",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "WA Fast",
   "description": "High-performance Windows-only tweaked Electron wrapper for WhatsApp Web",
   "main": "./dist/main/index.js",
