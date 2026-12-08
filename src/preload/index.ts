@@ -13,6 +13,7 @@ let lastReportedUnread = -1;
 let lastThemeSurface: ThemeSurface | null = null;
 let themeSyncTimer: ReturnType<typeof setTimeout> | null = null;
 let hydrationObserver: MutationObserver | null = null;
+let isHydrated = false;
 
 function parseBridgeNotificationPayload(data: object): NotificationPayload | null {
   if (!("id" in data) || !("title" in data)) return null;
@@ -59,6 +60,7 @@ function buildNotificationShimScript(bridgeToken: string): string {
 
   const MAX_ICON_DATA_URL_LEN = ${MAX_NOTIFICATION_ICON_DATA_URL_LEN};
   const ICON_TIMEOUT_MS = ${ICON_RESOLVE_TIMEOUT_MS};
+  const MAX_NOTIFICATION_INSTANCES = 64;
   let nextId = 1;
   const instances = new Map();
 
@@ -81,13 +83,14 @@ function buildNotificationShimScript(bridgeToken: string): string {
         clearTimeout(timer);
         img.onload = null;
         img.onerror = null;
+        img.src = "";
         resolve(value);
       };
       const timer = setTimeout(() => finish(undefined), ICON_TIMEOUT_MS);
       img.crossOrigin = "anonymous";
       img.onload = () => {
+        const canvas = document.createElement("canvas");
         try {
-          const canvas = document.createElement("canvas");
           canvas.width = 64;
           canvas.height = 64;
           const ctx = canvas.getContext("2d");
@@ -100,6 +103,9 @@ function buildNotificationShimScript(bridgeToken: string): string {
           finish(dataUrl.length <= MAX_ICON_DATA_URL_LEN ? dataUrl : undefined);
         } catch {
           finish(undefined);
+        } finally {
+          canvas.width = 0;
+          canvas.height = 0;
         }
       };
       img.onerror = () => finish(undefined);
@@ -146,6 +152,12 @@ function buildNotificationShimScript(bridgeToken: string): string {
       const id = nextId++;
       this._id = id;
       this._closed = false;
+      if (instances.size >= MAX_NOTIFICATION_INSTANCES) {
+        const oldestKey = instances.keys().next().value;
+        if (oldestKey !== undefined) {
+          instances.delete(oldestKey);
+        }
+      }
       instances.set(id, this);
 
       resolveIconDataUrl(this.icon).then((iconDataUrl) => {
@@ -354,9 +366,10 @@ function syncThemeSurface(): void {
 }
 
 function scheduleThemeSync(delayMs = 150): void {
-  if (themeSyncTimer !== null) return;
+  if (document.hidden || themeSyncTimer !== null) return;
   themeSyncTimer = setTimeout(() => {
     themeSyncTimer = null;
+    if (document.hidden) return;
     syncThemeSurface();
   }, delayMs);
 }
@@ -370,23 +383,55 @@ function mountDragStrip(): void {
 }
 
 function observeTitle(): void {
-  const titleEl = document.querySelector("title");
-  if (titleEl) {
+  const attach = (titleEl: Element): void => {
     const observer = new MutationObserver(() => reportUnreadCount());
     observer.observe(titleEl, { childList: true, characterData: true, subtree: true });
+    reportUnreadCount();
+  };
+
+  const titleEl = document.querySelector("title");
+  if (titleEl) {
+    attach(titleEl);
+    return;
   }
+
   reportUnreadCount();
-  setInterval(reportUnreadCount, 1500);
+  const target = document.head ?? document.documentElement;
+  if (target) {
+    const waitObserver = new MutationObserver(() => {
+      const found = document.querySelector("title");
+      if (!found) return;
+      waitObserver.disconnect();
+      attach(found);
+    });
+    waitObserver.observe(target, { childList: true, subtree: target !== document.head });
+    return;
+  }
+
+  const fallbackTimer = setInterval(() => {
+    const found = document.querySelector("title");
+    if (!found) {
+      reportUnreadCount();
+      return;
+    }
+    clearInterval(fallbackTimer);
+    attach(found);
+  }, 1500);
 }
 
 function observeInitialHydration(): void {
-  if (hydrationObserver || document.querySelector("#side")) return;
+  if (isHydrated || hydrationObserver) return;
+  if (document.querySelector("#side")) {
+    isHydrated = true;
+    return;
+  }
   const appRoot = document.getElementById("app");
   if (!appRoot) return;
 
   hydrationObserver = new MutationObserver(() => {
     scheduleThemeSync(150);
     if (document.querySelector("#side")) {
+      isHydrated = true;
       hydrationObserver?.disconnect();
       hydrationObserver = null;
     }
@@ -399,6 +444,12 @@ window.addEventListener("DOMContentLoaded", () => {
   observeTitle();
   syncThemeSurface();
   observeInitialHydration();
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+      syncThemeSurface();
+    }
+  });
 
   if (document.documentElement) {
     const rootObserver = new MutationObserver(() => {
@@ -415,7 +466,9 @@ window.addEventListener("DOMContentLoaded", () => {
       if (!document.getElementById("wafast-drag-strip")) {
         mountDragStrip();
       }
-      observeInitialHydration();
+      if (!isHydrated) {
+        observeInitialHydration();
+      }
       scheduleThemeSync(100);
     });
     bodyGuard.observe(document.body, {

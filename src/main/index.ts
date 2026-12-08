@@ -25,7 +25,7 @@ import {
   type WaConfig,
   type WindowBounds,
 } from "../shared/config";
-import { createAppIcon, createUnreadBadgeIcon } from "./icon";
+import { clearBadgeCache, createAppIcon, createUnreadBadgeIcon } from "./icon";
 import { attachContextMenu } from "./menu";
 import { FastJsonStore } from "./store";
 import titlebarCss from "./titlebar.css?inline";
@@ -48,6 +48,7 @@ const MAX_NOTIFICATION_BODY_LEN = 1024;
 const MAX_NOTIFICATION_TAG_LEN = 256;
 const MAX_NOTIFICATION_ICON_DATA_URL_LEN = 262_144;
 const TRAY_TRIM_DEBOUNCE_MS = 2000;
+const TRAY_TRIM_REPEAT_MS = 5 * 60 * 1000;
 
 app.disableHardwareAcceleration();
 app.commandLine.appendSwitch("in-process-gpu");
@@ -71,6 +72,7 @@ let isQuitting = false;
 let pendingMaximize = false;
 let appIcon: NativeImage | null = null;
 let trayTrimTimer: ReturnType<typeof setTimeout> | null = null;
+let trayTrimInterval: ReturnType<typeof setInterval> | null = null;
 const activeNotifications = new Map<number, Notification>();
 const activeNotificationTags = new Map<string, number>();
 
@@ -342,6 +344,10 @@ function cancelPendingTrim(): void {
     clearTimeout(trayTrimTimer);
     trayTrimTimer = null;
   }
+  if (trayTrimInterval !== null) {
+    clearInterval(trayTrimInterval);
+    trayTrimInterval = null;
+  }
 }
 
 async function purgeHiddenRendererMemory(wc: WebContents): Promise<void> {
@@ -377,14 +383,25 @@ async function purgeHiddenRendererMemory(wc: WebContents): Promise<void> {
   }
 }
 
+function runTrayTrim(win: BrowserWindow): boolean {
+  if (win.isDestroyed() || (win.isVisible() && !win.isMinimized())) {
+    cancelPendingTrim();
+    return false;
+  }
+  clearBadgeCache();
+  win.webContents.send(IPC.TRIM_MEMORY);
+  void purgeHiddenRendererMemory(win.webContents);
+  return true;
+}
+
 function scheduleTrayTrim(win: BrowserWindow): void {
   cancelPendingTrim();
   trayTrimTimer = setTimeout(() => {
     trayTrimTimer = null;
-    if (!win.isDestroyed() && (!win.isVisible() || win.isMinimized())) {
-      win.webContents.send(IPC.TRIM_MEMORY);
-      void purgeHiddenRendererMemory(win.webContents);
-    }
+    if (!runTrayTrim(win)) return;
+    trayTrimInterval = setInterval(() => {
+      runTrayTrim(win);
+    }, TRAY_TRIM_REPEAT_MS);
   }, TRAY_TRIM_DEBOUNCE_MS);
 }
 
@@ -661,6 +678,7 @@ app.on("second-instance", () => {
 
 app.on("before-quit", () => {
   isQuitting = true;
+  cancelPendingTrim();
   for (const notification of activeNotifications.values()) {
     notification.close();
   }

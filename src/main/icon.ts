@@ -107,7 +107,12 @@ const DIGITS: Record<string, string[]> = {
   "+": ["000", "010", "111", "010", "000"],
 };
 
+const MAX_BADGE_CACHE_SIZE = 16;
 const badgeCache = new Map<string, NativeImage>();
+
+export function clearBadgeCache(): void {
+  badgeCache.clear();
+}
 
 export function createUnreadBadgeIcon(count: number): NativeImage {
   const label = count > 99 ? "99+" : String(count);
@@ -149,7 +154,7 @@ export function createUnreadBadgeIcon(count: number): NativeImage {
   });
 
   const img = nativeImage.createFromBuffer(encodeRgbaPng(size, size, rgba));
-  if (badgeCache.size > 64) badgeCache.clear();
+  if (badgeCache.size >= MAX_BADGE_CACHE_SIZE) badgeCache.clear();
   badgeCache.set(label, img);
   return img;
 }
