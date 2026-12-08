@@ -10,7 +10,8 @@ files:
   - dist/**/*
   - package.json
   - '!**/*.map'
-  - '!node_modules/koffi/{doc,src,lib,vendor}/**'
+  - '!node_modules/koffi/{doc,lib,vendor}/**'
+  - '!node_modules/koffi/src/koffi/src/{abi,*.cc,*.hh,*.inc,*.def}'
 win:
   icon: build/icon.ico
   target:

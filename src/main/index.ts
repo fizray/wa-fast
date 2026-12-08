@@ -30,7 +30,7 @@ import { attachContextMenu } from "./menu";
 import { FastJsonStore } from "./store";
 import titlebarCss from "./titlebar.css?inline";
 import { WaTray } from "./tray";
-import { trimAppWorkingSets } from "./win-memory";
+import { setAppEfficiencyMode, trimAppWorkingSets } from "./win-memory";
 
 const APP_USER_MODEL_ID = app.isPackaged ? "com.local.wa-fast" : "com.local.wa-fast.dev";
 const APP_DISPLAY_NAME = app.isPackaged ? "WA Fast" : "WA Fast (Dev)";
@@ -396,6 +396,10 @@ async function purgeRendererMemory(wc: WebContents, level: "moderate" | "critica
   }
 }
 
+function currentAppPids(): number[] {
+  return app.getAppMetrics().map((metric) => metric.pid);
+}
+
 function runTrayTrim(win: BrowserWindow): boolean {
   if (win.isDestroyed() || (win.isVisible() && !win.isMinimized())) {
     cancelPendingTrim();
@@ -409,7 +413,9 @@ function runTrayTrim(win: BrowserWindow): boolean {
     trayWsTrimTimer = setTimeout(() => {
       trayWsTrimTimer = null;
       if (win.isDestroyed() || (win.isVisible() && !win.isMinimized())) return;
-      trimAppWorkingSets(app.getAppMetrics().map((metric) => metric.pid));
+      const pids = currentAppPids();
+      setAppEfficiencyMode(pids, true);
+      trimAppWorkingSets(pids);
     }, TRAY_WS_TRIM_SETTLE_MS);
   });
   return true;
@@ -441,6 +447,7 @@ function scheduleBlurTrim(win: BrowserWindow): void {
 function showAndFocusWindow(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   cancelPendingTrim();
+  setAppEfficiencyMode(currentAppPids(), false);
   mainWindow.webContents.setBackgroundThrottling(false);
   if (mainWindow.isMinimized()) mainWindow.restore();
   if (pendingMaximize) {
@@ -566,6 +573,7 @@ function createMainWindow(): BrowserWindow {
   };
   const onWindowShown = () => {
     cancelPendingTrim();
+    setAppEfficiencyMode(currentAppPids(), false);
     if (win.isDestroyed()) return;
     win.webContents.setBackgroundThrottling(false);
   };
