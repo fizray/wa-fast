@@ -1,0 +1,190 @@
+/* WA Fast — Stable-selector CSS tweaks injected via webContents.insertCSS (CSP-safe) */
+
+:root {
+  --wafast-bar-h: 30px;
+}
+
+/* Custom dark titlebar drag strip at top of window */
+#wafast-titlebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--wafast-bar-h);
+  z-index: 99999;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 146px 0 12px;
+  box-sizing: border-box;
+  background: #0b141a;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  -webkit-app-region: drag;
+  user-select: none;
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+
+html[data-wafast-oled="1"] #wafast-titlebar {
+  background: #000000;
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+#wafast-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+#wafast-brand-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #25d366;
+}
+
+#wafast-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  -webkit-app-region: no-drag;
+}
+
+.wafast-bar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.74);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 90ms ease,
+    color 90ms ease;
+}
+
+.wafast-bar-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.wafast-bar-btn.is-active {
+  background: rgba(37, 211, 102, 0.2);
+  color: #86efac;
+}
+
+/* Offset WhatsApp Web root cleanly below the 30px titlebar */
+html,
+body,
+#app {
+  height: 100% !important;
+  overflow: hidden !important;
+}
+
+#app {
+  box-sizing: border-box !important;
+  padding-top: var(--wafast-bar-h) !important;
+}
+
+/* Thin dark Windows scrollbar */
+::-webkit-scrollbar {
+  width: 6px !important;
+  height: 6px !important;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent !important;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2) !important;
+  border-radius: 999px !important;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.36) !important;
+}
+
+/* OLED Dark Theme Override */
+html[data-wafast-oled="1"] body,
+html[data-wafast-oled="1"] #app,
+html[data-wafast-oled="1"] #app > div,
+html[data-wafast-oled="1"] #side,
+html[data-wafast-oled="1"] #pane-side,
+html[data-wafast-oled="1"] #main,
+html[data-wafast-oled="1"] #main header,
+html[data-wafast-oled="1"] #main footer {
+  --background-default: #000000;
+  --background-default-active: #121212;
+  --background-default-hover: #0d0d0d;
+  --panel-background-deeper: #000000;
+  --panel-header-background: #080808;
+  --conversation-panel-background: #050505;
+  --compose-panel-background: #080808;
+  --rich-text-panel-background: #080808;
+  --search-input-container-background: #000000;
+  --search-input-background: #121212;
+  --incoming-background: #141414;
+  --incoming-background-deeper: #101010;
+  --outgoing-background: #003c32;
+  --outgoing-background-deeper: #003129;
+  --app-background-deeper: #000000;
+  --app-background: #000000;
+}
+
+html[data-wafast-oled="1"] body {
+  background-color: #000000 !important;
+}
+
+/* Compact Sidebar Mode */
+html[data-wafast-compact="1"] #side {
+  min-width: 280px !important;
+}
+
+html[data-wafast-compact="1"] #pane-side [role="listitem"] {
+  min-height: 54px !important;
+}
+
+/* Hide Channels / Communities / Meta AI clutter using stable aria/data attributes */
+html[data-wafast-hide-clutter="1"] button[aria-label="Channels"],
+html[data-wafast-hide-clutter="1"] button[aria-label="Saluran"],
+html[data-wafast-hide-clutter="1"] button[aria-label="Communities"],
+html[data-wafast-hide-clutter="1"] button[aria-label="Komunitas"],
+html[data-wafast-hide-clutter="1"] button[aria-label="Meta AI"],
+html[data-wafast-hide-clutter="1"] button[aria-label="Ask Meta AI"],
+html[data-wafast-hide-clutter="1"] [data-testid="newsletter-tab"],
+html[data-wafast-hide-clutter="1"] [data-testid="community-tab"],
+html[data-wafast-hide-clutter="1"] [data-testid="meta-ai-button"] {
+  display: none !important;
+}
+
+/* Fast UI responsiveness */
+html[data-wafast-fast="1"] * {
+  scroll-behavior: auto !important;
+}
+
+/* Privacy Blur Mode (Ctrl+Shift+B or auto-blur on window unfocus) */
+html[data-wafast-blur="1"] #pane-side [role="listitem"],
+html[data-wafast-blur="1"] #main header,
+html[data-wafast-blur="1"] #main [role="application"],
+html[data-wafast-blur="1"] #main [data-testid="conversation-panel-messages"],
+html[data-wafast-blur="1"] #main img,
+html[data-wafast-blur="1"] #main video {
+  filter: blur(11px) !important;
+  transition: filter 120ms ease !important;
+}
+
+/* Peek clearly on hover only while window is focused and manually blurred */
+html[data-wafast-blur="1"][data-wafast-focused="1"] #pane-side [role="listitem"]:hover,
+html[data-wafast-blur="1"][data-wafast-focused="1"] #main [role="application"]:hover,
+html[data-wafast-blur="1"][data-wafast-focused="1"] #main header:hover {
+  filter: none !important;
+}

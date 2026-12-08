@@ -1,0 +1,16 @@
+appId: com.local.wa-fast
+productName: WA Fast
+asar: true
+directories:
+  output: pack
+files:
+  - dist/**/*
+  - package.json
+  - '!**/*.map'
+win:
+  target:
+    - target: dir
+      arch:
+        - x64
+electronLanguages:
+  - en-US

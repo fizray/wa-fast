@@ -1,0 +1,43 @@
+{
+  "name": "wa-fast",
+  "productName": "WA Fast",
+  "version": "1.0.0",
+  "description": "High-performance Windows-only tweaked Electron wrapper for WhatsApp Web",
+  "main": "./dist/main/index.js",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "build": "electron-vite build",
+    "start": "electron .",
+    "dev": "electron-vite dev --watch",
+    "clean": "del-cli dist pack",
+    "dist": "del-cli dist pack/win-unpacked && electron-vite build && electron-builder --win --dir -p never",
+    "dist:win": "del-cli dist pack/win-unpacked && electron-vite build && electron-builder --win --dir -p never",
+    "dist:win:x64": "del-cli dist pack/win-unpacked && electron-vite build && electron-builder --win --dir --x64 -p never",
+    "lint": "oxlint --type-aware src",
+    "format": "oxfmt --write src",
+    "format:check": "oxfmt --check src",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "check": "oxlint --type-aware src && oxfmt --check src && tsc -p tsconfig.json --noEmit"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@electron-toolkit/tsconfig": "2.0.0",
+    "@playwright/test": "1.65.1",
+    "del-cli": "8.0.1",
+    "electron": "45.3.2",
+    "electron-builder": "26.18.0",
+    "electron-vite": "6.0.0",
+    "oxfmt": "0.78.0",
+    "oxlint": "1.93.0",
+    "oxlint-tsgolint": "7.0.2007",
+    "typescript": "7.0.2",
+    "vite": "8.3.8"
+  },
+  "overrides": {
+    "vite": "8.3.8"
+  }
+}
