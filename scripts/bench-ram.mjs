@@ -48,7 +48,6 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-// Minimal valid PNG generator so each test image is a genuine unique decoded RGBA bitmap.
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
   for (let i = 0; i < 256; i++) {
@@ -197,7 +196,6 @@ const errors = [];
 window.addEventListener("error", (e) => errors.push(String(e.message || e)));
 window.addEventListener("unhandledrejection", (e) => errors.push(String(e.reason || e)));
 
-// Live chat store (~25 MB retained) + ephemeral decryption churn (~50 MB garbage)
 const chatStore = [];
 for (let c = 0; c < 200; c++) {
   const msgs = [];
@@ -213,7 +211,6 @@ for (let c = 0; c < 200; c++) {
   chatStore.push({ id: c, name: "Chat Room " + c, avatar: c % 48, msgs });
 }
 
-// Simulate Signal/IndexedDB sync JSON churn that leaves collectable V8 heap garbage
 function runSyncChurn() {
   let checksum = 0;
   const temp = [];
@@ -336,7 +333,6 @@ async function runChatSwitches(n) {
   };
 }
 
-// Exercise preload unread observer & notification shim
 function exercisePreload() {
   document.title = "(5) WhatsApp";
   try {
@@ -348,6 +344,17 @@ function exercisePreload() {
   setTimeout(() => { document.title = "WhatsApp"; }, 100);
 }
 
+function preloadImages(count) {
+  const container = document.createElement("div");
+  container.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;opacity:0.01;overflow:hidden;";
+  for (let i = 0; i < count; i++) {
+    const img = document.createElement("img");
+    img.src = "/img/" + i + ".png";
+    container.appendChild(img);
+  }
+  document.body.appendChild(container);
+}
+
 window.__bench = {
   bgTicks: 0,
   ready: false,
@@ -357,15 +364,7 @@ window.__bench = {
   async init() {
     renderSidebar();
     renderChat(0);
-    // Load all 48 unique images so image cache & GPU textures are genuinely populated
-    const pre = document.createElement("div");
-    pre.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;opacity:0.01;overflow:hidden;";
-    for (let i = 0; i < 48; i++) {
-      const img = document.createElement("img");
-      img.src = "/img/" + i + ".png";
-      pre.appendChild(img);
-    }
-    document.body.appendChild(pre);
+    preloadImages(48);
     await waitImagesLoaded();
     this.churnBytes = runSyncChurn();
     if ("serviceWorker" in navigator) {
@@ -384,7 +383,6 @@ window.__bench = {
   async runActiveBench() {
     const scroll = await runScrollFrames(120);
     const sw = await runChatSwitches(20);
-    // Run one more churn pass so GC-able memory exists right before RAM sampling
     this.churnBytes += runSyncChurn();
     return {
       scrollP95Ms: scroll.p95Ms,
@@ -637,9 +635,7 @@ class CdpClient {
   close() {
     try {
       this.ws?.close();
-    } catch {
-      // Ignore close errors.
-    }
+    } catch {}
   }
 }
 
@@ -658,9 +654,7 @@ async function waitForPageTarget(debugPort, timeoutMs = 25000) {
         );
         if (page) return page;
       }
-    } catch {
-      // Retry until ready.
-    }
+    } catch {}
     await sleep(100);
   }
   throw new Error("Timed out waiting for Electron CDP page target");
@@ -673,9 +667,7 @@ function killProcessTree(pid) {
       stdio: "ignore",
       windowsHide: true,
     });
-  } catch {
-    // Already exited.
-  }
+  } catch {}
 }
 
 async function runSingleTrial(opts, benchUrl) {
@@ -736,7 +728,6 @@ async function runSingleTrial(opts, benchUrl) {
     }
     const startupMs = Number((performance.now() - tSpawn).toFixed(1));
 
-    // Verify preload invariants
     const checks = await cdp.evaluate(`({
       dragStrip: Boolean(document.getElementById("wafast-drag-strip")),
       notifInstalled: Boolean(window.__wafastNotifInstalled),
@@ -755,7 +746,6 @@ async function runSingleTrial(opts, benchUrl) {
       activePerf = await cdp.evaluate(`window.__bench.runActiveBench()`);
     }
 
-    // Brief settle for steady-state active RAM
     await sleep(1500);
     const activeRam = measureProcessTree(child.pid);
     const activePerfMetrics = await cdp.send("Performance.getMetrics");
@@ -767,7 +757,6 @@ async function runSingleTrial(opts, benchUrl) {
       ((metricMap.JSHeapTotalSize || 0) / (1024 * 1024)).toFixed(2),
     );
 
-    // Hide to tray via real WM_CLOSE
     if (opts.workload !== "whatsapp") {
       await cdp.evaluate(`window.__bench.startBgTicks()`);
     } else {
@@ -796,7 +785,6 @@ async function runSingleTrial(opts, benchUrl) {
         ? await cdp.evaluate(`window.__bench.stopBgTicks()`)
         : await cdp.evaluate(`(() => { clearInterval(window.__waBgT); return window.__waBgTicks; })()`);
 
-    // Wake from tray via real second-instance trigger
     const tWake = performance.now();
     const wakeProc = spawn(ELECTRON_EXE, [ROOT_DIR, `--user-data-dir=${userDataDir}`], {
       cwd: ROOT_DIR,
@@ -815,11 +803,7 @@ async function runSingleTrial(opts, benchUrl) {
     }
     await cdp.evaluate(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
     const wakeMs = Number((performance.now() - tWake).toFixed(1));
-    try {
-      wakeProc.kill();
-    } catch {
-      // Second instance exits itself.
-    }
+    wakeProc.kill();
 
     let wakePerf = { wakeScrollP95Ms: 0, wakeSwitchP95Ms: 0 };
     if (opts.workload !== "whatsapp") {
