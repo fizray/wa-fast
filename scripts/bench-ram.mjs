@@ -712,9 +712,14 @@ async function runSingleTrial(opts, benchUrl) {
     const readyDeadline = Date.now() + 45000;
     if (opts.workload === "whatsapp") {
       while (Date.now() < readyDeadline) {
-        const state = await cdp.evaluate(
-          `({ ready: document.readyState === "complete" && Boolean(document.getElementById("app") && document.getElementById("app").childElementCount > 0), drag: Boolean(document.getElementById("wafast-drag-strip")), notif: Boolean(window.__wafastNotifInstalled) })`,
-        );
+        let state = null;
+        try {
+          state = await cdp.evaluate(
+            `({ ready: document.readyState === "complete" && Boolean(document.getElementById("app") && document.getElementById("app").childElementCount > 0), drag: Boolean(document.getElementById("wafast-drag-strip")), notif: Boolean(window.__wafastNotifInstalled) })`,
+          );
+        } catch {
+          state = null;
+        }
         if (state && state.ready) break;
         await sleep(200);
       }

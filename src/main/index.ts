@@ -49,9 +49,14 @@ const MAX_NOTIFICATION_TAG_LEN = 256;
 const MAX_NOTIFICATION_ICON_DATA_URL_LEN = 262_144;
 const TRAY_TRIM_DEBOUNCE_MS = 2000;
 const TRAY_TRIM_REPEAT_MS = 5 * 60 * 1000;
+const BLUR_TRIM_DEBOUNCE_MS = 15_000;
 
-app.disableHardwareAcceleration();
-app.commandLine.appendSwitch("in-process-gpu");
+app.enableSandbox();
+app.commandLine.appendSwitch("enable-gpu-rasterization");
+app.commandLine.appendSwitch("enable-accelerated-2d-canvas");
+app.commandLine.appendSwitch("renderer-process-limit", "1");
+app.commandLine.appendSwitch("disable-site-isolation-trials");
+app.commandLine.appendSwitch("num-raster-threads", "2");
 app.commandLine.appendSwitch("v8-cache-options", "code");
 app.commandLine.appendSwitch(
   "js-flags",
@@ -73,6 +78,7 @@ let pendingMaximize = false;
 let appIcon: NativeImage | null = null;
 let trayTrimTimer: ReturnType<typeof setTimeout> | null = null;
 let trayTrimInterval: ReturnType<typeof setInterval> | null = null;
+let blurTrimTimer: ReturnType<typeof setTimeout> | null = null;
 const activeNotifications = new Map<number, Notification>();
 const activeNotificationTags = new Map<string, number>();
 
@@ -339,7 +345,15 @@ function updateConfig(patch: Partial<WaConfig>): WaConfig {
   return next;
 }
 
+function cancelBlurTrim(): void {
+  if (blurTrimTimer !== null) {
+    clearTimeout(blurTrimTimer);
+    blurTrimTimer = null;
+  }
+}
+
 function cancelPendingTrim(): void {
+  cancelBlurTrim();
   if (trayTrimTimer !== null) {
     clearTimeout(trayTrimTimer);
     trayTrimTimer = null;
@@ -350,7 +364,7 @@ function cancelPendingTrim(): void {
   }
 }
 
-async function purgeHiddenRendererMemory(wc: WebContents): Promise<void> {
+async function purgeRendererMemory(wc: WebContents, level: "moderate" | "critical"): Promise<void> {
   if (wc.isDestroyed() || wc.debugger.isAttached()) return;
   try {
     wc.debugger.attach("1.3");
@@ -361,7 +375,7 @@ async function purgeHiddenRendererMemory(wc: WebContents): Promise<void> {
     await wc.debugger.sendCommand("HeapProfiler.collectGarbage").catch(() => {});
     if (!wc.isDestroyed() && wc.debugger.isAttached()) {
       await wc.debugger
-        .sendCommand("Memory.simulatePressureNotification", { level: "critical" })
+        .sendCommand("Memory.simulatePressureNotification", { level })
         .catch(() => {});
     }
   } finally {
@@ -378,7 +392,7 @@ function runTrayTrim(win: BrowserWindow): boolean {
   }
   clearBadgeCache();
   win.webContents.send(IPC.TRIM_MEMORY);
-  void purgeHiddenRendererMemory(win.webContents);
+  void purgeRendererMemory(win.webContents, "critical");
   return true;
 }
 
@@ -391,6 +405,18 @@ function scheduleTrayTrim(win: BrowserWindow): void {
       runTrayTrim(win);
     }, TRAY_TRIM_REPEAT_MS);
   }, TRAY_TRIM_DEBOUNCE_MS);
+}
+
+function scheduleBlurTrim(win: BrowserWindow): void {
+  cancelBlurTrim();
+  blurTrimTimer = setTimeout(() => {
+    blurTrimTimer = null;
+    if (win.isDestroyed() || win.isFocused() || !win.isVisible() || win.isMinimized()) {
+      return;
+    }
+    win.webContents.send(IPC.TRIM_MEMORY);
+    void purgeRendererMemory(win.webContents, "moderate");
+  }, BLUR_TRIM_DEBOUNCE_MS);
 }
 
 function showAndFocusWindow(): void {
@@ -528,7 +554,20 @@ function createMainWindow(): BrowserWindow {
   win.on("minimize", onWindowHidden);
   win.on("show", onWindowShown);
   win.on("restore", onWindowShown);
+  win.on("blur", () => {
+    if (!win.isDestroyed() && win.isVisible() && !win.isMinimized()) {
+      scheduleBlurTrim(win);
+    }
+  });
+  win.on("focus", cancelBlurTrim);
   win.on("closed", cancelPendingTrim);
+  if (startedMinimized) {
+    win.webContents.once("did-finish-load", () => {
+      if (!win.isDestroyed() && !win.isVisible()) {
+        scheduleTrayTrim(win);
+      }
+    });
+  }
 
   attachContextMenu(win, {
     getConfig: () => store.get(),
