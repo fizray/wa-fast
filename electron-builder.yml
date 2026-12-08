@@ -1,6 +1,8 @@
 appId: com.local.wa-fast
 productName: WA Fast
 asar: true
+asarUnpack:
+  - 'node_modules/@koromix/**'
 directories:
   output: pack
   buildResources: build
@@ -8,6 +10,7 @@ files:
   - dist/**/*
   - package.json
   - '!**/*.map'
+  - '!node_modules/koffi/{doc,src,lib,vendor}/**'
 win:
   icon: build/icon.ico
   target:

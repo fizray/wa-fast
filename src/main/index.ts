@@ -30,6 +30,7 @@ import { attachContextMenu } from "./menu";
 import { FastJsonStore } from "./store";
 import titlebarCss from "./titlebar.css?inline";
 import { WaTray } from "./tray";
+import { trimAppWorkingSets } from "./win-memory";
 
 const APP_USER_MODEL_ID = app.isPackaged ? "com.local.wa-fast" : "com.local.wa-fast.dev";
 const APP_DISPLAY_NAME = app.isPackaged ? "WA Fast" : "WA Fast (Dev)";
@@ -48,12 +49,17 @@ const MAX_NOTIFICATION_BODY_LEN = 1024;
 const MAX_NOTIFICATION_TAG_LEN = 256;
 const MAX_NOTIFICATION_ICON_DATA_URL_LEN = 262_144;
 const TRAY_TRIM_DEBOUNCE_MS = 2000;
-const TRAY_TRIM_REPEAT_MS = 5 * 60 * 1000;
+const TRAY_TRIM_REPEAT_MS = 3 * 60 * 1000;
+const TRAY_WS_TRIM_SETTLE_MS = 250;
 const BLUR_TRIM_DEBOUNCE_MS = 15_000;
 
 app.enableSandbox();
 app.commandLine.appendSwitch("enable-gpu-rasterization");
 app.commandLine.appendSwitch("enable-accelerated-2d-canvas");
+app.commandLine.appendSwitch(
+  "enable-features",
+  "ForwardMemoryPressureToBlinkIsolates,ReleaseResourceDecodedDataOnMemoryPressure,ReleaseResourceStrongReferencesOnMemoryPressure,MemoryPurgeInBackground,UseEcoQoSForBackgroundProcess",
+);
 app.commandLine.appendSwitch("renderer-process-limit", "1");
 app.commandLine.appendSwitch("disable-site-isolation-trials");
 app.commandLine.appendSwitch("num-raster-threads", "2");
@@ -78,6 +84,7 @@ let pendingMaximize = false;
 let appIcon: NativeImage | null = null;
 let trayTrimTimer: ReturnType<typeof setTimeout> | null = null;
 let trayTrimInterval: ReturnType<typeof setInterval> | null = null;
+let trayWsTrimTimer: ReturnType<typeof setTimeout> | null = null;
 let blurTrimTimer: ReturnType<typeof setTimeout> | null = null;
 const activeNotifications = new Map<number, Notification>();
 const activeNotificationTags = new Map<string, number>();
@@ -362,6 +369,10 @@ function cancelPendingTrim(): void {
     clearInterval(trayTrimInterval);
     trayTrimInterval = null;
   }
+  if (trayWsTrimTimer !== null) {
+    clearTimeout(trayWsTrimTimer);
+    trayWsTrimTimer = null;
+  }
 }
 
 async function purgeRendererMemory(wc: WebContents, level: "moderate" | "critical"): Promise<void> {
@@ -392,7 +403,15 @@ function runTrayTrim(win: BrowserWindow): boolean {
   }
   clearBadgeCache();
   win.webContents.send(IPC.TRIM_MEMORY);
-  void purgeRendererMemory(win.webContents, "critical");
+  void purgeRendererMemory(win.webContents, "critical").finally(() => {
+    if (win.isDestroyed() || (win.isVisible() && !win.isMinimized())) return;
+    if (trayWsTrimTimer !== null) clearTimeout(trayWsTrimTimer);
+    trayWsTrimTimer = setTimeout(() => {
+      trayWsTrimTimer = null;
+      if (win.isDestroyed() || (win.isVisible() && !win.isMinimized())) return;
+      trimAppWorkingSets(app.getAppMetrics().map((metric) => metric.pid));
+    }, TRAY_WS_TRIM_SETTLE_MS);
+  });
   return true;
 }
 

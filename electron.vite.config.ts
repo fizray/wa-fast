@@ -9,6 +9,7 @@ export default defineConfig({
       sourcemap: false,
       minify: true,
       rollupOptions: {
+        external: ['koffi'],
         input: {
           index: resolve(__dirname, 'src/main/index.ts'),
         },
