@@ -397,26 +397,15 @@ function observeTitle(): void {
 
   reportUnreadCount();
   const target = document.head ?? document.documentElement;
-  if (target) {
-    const waitObserver = new MutationObserver(() => {
-      const found = document.querySelector("title");
-      if (!found) return;
-      waitObserver.disconnect();
-      attach(found);
-    });
-    waitObserver.observe(target, { childList: true, subtree: target !== document.head });
-    return;
-  }
+  if (!target) return;
 
-  const fallbackTimer = setInterval(() => {
+  const waitObserver = new MutationObserver(() => {
     const found = document.querySelector("title");
-    if (!found) {
-      reportUnreadCount();
-      return;
-    }
-    clearInterval(fallbackTimer);
+    if (!found) return;
+    waitObserver.disconnect();
     attach(found);
-  }, 1500);
+  });
+  waitObserver.observe(target, { childList: true, subtree: target !== document.head });
 }
 
 function observeInitialHydration(): void {

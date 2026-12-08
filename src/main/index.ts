@@ -352,33 +352,21 @@ function cancelPendingTrim(): void {
 
 async function purgeHiddenRendererMemory(wc: WebContents): Promise<void> {
   if (wc.isDestroyed() || wc.debugger.isAttached()) return;
-  let attached = false;
   try {
     wc.debugger.attach("1.3");
-    attached = true;
-    try {
-      await wc.debugger.sendCommand("HeapProfiler.collectGarbage");
-    } catch {
-      // Ignore CDP errors if renderer navigates or detaches mid-command.
-    }
-    if (!wc.isDestroyed() && wc.debugger.isAttached()) {
-      try {
-        await wc.debugger.sendCommand("Memory.simulatePressureNotification", {
-          level: "critical",
-        });
-      } catch {
-        // Ignore CDP errors if renderer navigates or detaches mid-command.
-      }
-    }
   } catch {
-    // Ignore attach errors if another debugger is attached.
+    return;
+  }
+  try {
+    await wc.debugger.sendCommand("HeapProfiler.collectGarbage").catch(() => {});
+    if (!wc.isDestroyed() && wc.debugger.isAttached()) {
+      await wc.debugger
+        .sendCommand("Memory.simulatePressureNotification", { level: "critical" })
+        .catch(() => {});
+    }
   } finally {
-    if (attached && !wc.isDestroyed() && wc.debugger.isAttached()) {
-      try {
-        wc.debugger.detach();
-      } catch {
-        // Ignore detach errors during teardown.
-      }
+    if (!wc.isDestroyed() && wc.debugger.isAttached()) {
+      wc.debugger.detach();
     }
   }
 }
