@@ -14,6 +14,7 @@ import {
   shell,
   type NativeImage,
   type Session,
+  type WebContents,
 } from "electron";
 
 import {
@@ -46,12 +47,11 @@ const MAX_NOTIFICATION_TITLE_LEN = 256;
 const MAX_NOTIFICATION_BODY_LEN = 1024;
 const MAX_NOTIFICATION_TAG_LEN = 256;
 const MAX_NOTIFICATION_ICON_DATA_URL_LEN = 262_144;
+const TRAY_TRIM_DEBOUNCE_MS = 2000;
 
 // Proven safe Windows high-performance Chromium flags (avoid zero-copy/blocklist stall bugs)
 app.commandLine.appendSwitch("enable-gpu-rasterization");
 app.commandLine.appendSwitch("enable-accelerated-2d-canvas");
-app.commandLine.appendSwitch("disable-renderer-backgrounding");
-app.commandLine.appendSwitch("disable-background-timer-throttling");
 app.commandLine.appendSwitch("v8-cache-options", "code");
 app.commandLine.appendSwitch(
   "js-flags",
@@ -71,6 +71,7 @@ let tray: WaTray | null = null;
 let isQuitting = false;
 let pendingMaximize = false;
 let appIcon: NativeImage | null = null;
+let trayTrimTimer: ReturnType<typeof setTimeout> | null = null;
 const activeNotifications = new Map<number, Notification>();
 const activeNotificationTags = new Map<string, number>();
 
@@ -337,8 +338,61 @@ function updateConfig(patch: Partial<WaConfig>): WaConfig {
   return next;
 }
 
+function cancelPendingTrim(): void {
+  if (trayTrimTimer !== null) {
+    clearTimeout(trayTrimTimer);
+    trayTrimTimer = null;
+  }
+}
+
+async function purgeHiddenRendererMemory(wc: WebContents): Promise<void> {
+  if (wc.isDestroyed() || wc.debugger.isAttached()) return;
+  let attached = false;
+  try {
+    wc.debugger.attach("1.3");
+    attached = true;
+    try {
+      await wc.debugger.sendCommand("HeapProfiler.collectGarbage");
+    } catch {
+      // Ignore CDP errors if renderer navigates or detaches mid-command.
+    }
+    if (!wc.isDestroyed() && wc.debugger.isAttached()) {
+      try {
+        await wc.debugger.sendCommand("Memory.simulatePressureNotification", {
+          level: "critical",
+        });
+      } catch {
+        // Ignore CDP errors if renderer navigates or detaches mid-command.
+      }
+    }
+  } catch {
+    // Ignore attach errors if another debugger is attached.
+  } finally {
+    if (attached && !wc.isDestroyed() && wc.debugger.isAttached()) {
+      try {
+        wc.debugger.detach();
+      } catch {
+        // Ignore detach errors during teardown.
+      }
+    }
+  }
+}
+
+function scheduleTrayTrim(win: BrowserWindow): void {
+  cancelPendingTrim();
+  trayTrimTimer = setTimeout(() => {
+    trayTrimTimer = null;
+    if (!win.isDestroyed() && (!win.isVisible() || win.isMinimized())) {
+      win.webContents.send(IPC.TRIM_MEMORY);
+      void purgeHiddenRendererMemory(win.webContents);
+    }
+  }, TRAY_TRIM_DEBOUNCE_MS);
+}
+
 function showAndFocusWindow(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return;
+  cancelPendingTrim();
+  mainWindow.webContents.setBackgroundThrottling(false);
   if (mainWindow.isMinimized()) mainWindow.restore();
   if (pendingMaximize) {
     pendingMaximize = false;
@@ -373,7 +427,7 @@ function createMainWindow(): BrowserWindow {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: true,
-      backgroundThrottling: false,
+      backgroundThrottling: startedMinimized,
     },
   });
 
@@ -455,6 +509,22 @@ function createMainWindow(): BrowserWindow {
       win.hide();
     }
   });
+
+  const onWindowHidden = () => {
+    if (win.isDestroyed()) return;
+    win.webContents.setBackgroundThrottling(true);
+    scheduleTrayTrim(win);
+  };
+  const onWindowShown = () => {
+    cancelPendingTrim();
+    if (win.isDestroyed()) return;
+    win.webContents.setBackgroundThrottling(false);
+  };
+  win.on("hide", onWindowHidden);
+  win.on("minimize", onWindowHidden);
+  win.on("show", onWindowShown);
+  win.on("restore", onWindowShown);
+  win.on("closed", cancelPendingTrim);
 
   attachContextMenu(win, {
     getConfig: () => store.get(),

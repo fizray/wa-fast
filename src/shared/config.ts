@@ -68,4 +68,5 @@ export const IPC = {
   CLOSE_NOTIFICATION: "wafast:close-notification",
   NOTIFICATION_CLICKED: "wafast:notification-clicked",
   NOTIFICATION_CLOSED: "wafast:notification-closed",
+  TRIM_MEMORY: "wafast:trim-memory",
 } as const;

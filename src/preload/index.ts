@@ -270,6 +270,10 @@ function installNotificationBridge(): void {
 
 installNotificationBridge();
 
+ipcRenderer.on(IPC.TRIM_MEMORY, () => {
+  webFrame.clearCache();
+});
+
 function parseUnreadFromTitle(title: string): number {
   const match = /^\((\d+)\)/.exec(title.trim());
   if (!match) return 0;
