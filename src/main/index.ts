@@ -49,9 +49,7 @@ const MAX_NOTIFICATION_TAG_LEN = 256;
 const MAX_NOTIFICATION_ICON_DATA_URL_LEN = 262_144;
 const TRAY_TRIM_DEBOUNCE_MS = 2000;
 
-// Proven safe Windows high-performance Chromium flags (avoid zero-copy/blocklist stall bugs)
-app.commandLine.appendSwitch("enable-gpu-rasterization");
-app.commandLine.appendSwitch("enable-accelerated-2d-canvas");
+app.disableHardwareAcceleration();
 app.commandLine.appendSwitch("v8-cache-options", "code");
 app.commandLine.appendSwitch(
   "js-flags",
