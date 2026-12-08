@@ -53,6 +53,10 @@ app.commandLine.appendSwitch("enable-accelerated-2d-canvas");
 app.commandLine.appendSwitch("disable-renderer-backgrounding");
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 app.commandLine.appendSwitch("v8-cache-options", "code");
+app.commandLine.appendSwitch(
+  "js-flags",
+  "--max-semi-space-size=4 --heap-growing-percent=25 --flush-baseline-code --flush-code-based-on-tab-visibility",
+);
 app.setAppUserModelId(APP_USER_MODEL_ID);
 
 const gotLock = app.requestSingleInstanceLock();
